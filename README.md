@@ -21,26 +21,31 @@ Before running on `4× RTX 5070`:
 
 ---
 
-## Quick Start (2 Commands)
+## Quick Start (3 Commands)
 
-### 1. Start the dummy TP4 server (official public `vllm/vllm-openai:latest`, zero model download)
+**Host prerequisites:** Linux with Docker, `nvidia-container-toolkit`, `python3`, and `pciutils` (`setpci`, only needed for the optional Gen4↔Gen5 toggle).
+
 ```bash
+git clone https://github.com/Sentdex/cpayne-tp4-gen5-repro
+cd cpayne-tp4-gen5-repro
 ./run_server.sh
 ```
 This pulls and runs official **`vllm/vllm-openai:latest`** (`v0.22.1`, public on Docker Hub, no auth required) with `model/config.json` (a shrunk 40-layer `DeepseekV3ForCausalLM` FP8 MoE + MLA config: `n_routed_experts=8`, `moe_intermediate_size=1024`, `--load-format dummy`).
 
-Verified footprint on Blackwell (`sm_120`):
+Verified end-to-end footprint on Blackwell (`sm_120`):
 - Model weights: **`3.31 GiB / GPU`** (loaded in `11.5 s`)
-- Steady-state `nvidia-smi` VRAM: **`~9–10.7 GiB / GPU`** (capped via `--max-model-len 2048 --max-num-batched-tokens 2048`)
-- Power at wedge: **`103–122 W / GPU`** (`~440 W` total — well below an RTX 5070's `250 W` TDP!)
+- **True peak `nvidia-smi` VRAM (boot through crash):** **`10.95 GiB / GPU`** (`11,180–11,211 MiB` — fits inside `12 GB RTX 5070` with no startup spike)
+- **Peak GPU power:** **`197–226 W / GPU`** (`852 W` total — strictly under an RTX 5070's `250 W` TDP)
 
-### 2. Run the 8-way concurrent load hammer
+### Run the 8-way concurrent load hammer
 ```bash
 python3 hammer.py --seconds 120
 ```
 *(Use `--seconds 0` to run continuously until wedge.)*
 
-On our CP-0551 + 4× Blackwell Gen5 rig, this hard-wedged on **Wave 1** (`~14 s` into load) at `103–122 W/GPU`, GPU temps `36–38°C`, switch die temp `51.2°C`, `AER=0`.
+Verified live from a fresh `git clone` of this repo:
+- **Gen4 (`sudo ./set_pcie_gen.sh gen4`):** **PASS** — 8/8 waves (`30 s`), `195–223 W/GPU` (`846 W` peak), switch `46.1°C`, `0` errors.
+- **Gen5 (`sudo ./set_pcie_gen.sh gen5` on the exact same container):** **HARD WEDGE on Wave 14 (`~26 s`)** at `195–222 W/GPU` (`852 W` peak), GPUs `42–45°C`, switch `49.5°C`, `AER=0`.
 
 ---
 
