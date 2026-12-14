@@ -1,8 +1,8 @@
 # C-Payne CP-0551 (Switchtec PM50100) — Minimal TP4 PCIe Gen5 Wedge Reproducer
 
-Zero-download, **`~10.0 GiB/GPU`** reproducer for the hard upstream-link wedge (`4c:00.0 = ffffffff`, root port locked at `2.5 GT/s, DLActive-, Train+`, `UESta=0, CESta=0`, unrecoverable via Link Retrain / Link Disable / Secondary Bus Reset, requires hard power cycle).
+Zero-download, **100% public upstream `vllm/vllm-openai:latest`** reproducer for the hard upstream-link wedge (`4c:00.0 = ffffffff`, root port locked at `2.5 GT/s, DLActive-, Train+`, `UESta=0, CESta=0`, unrecoverable via Link Retrain / Link Disable / Secondary Bus Reset, requires hard power cycle).
 
-Designed to fit directly on **`4× RTX 5070 (12 GB)`** (as well as `4× RTX PRO 6000`) using vLLM `--load-format dummy` (no model weight download required).
+Uses standard `DeepseekV3ForCausalLM` (FP8 MoE + MLA) with `--load-format dummy` (**`3.31 GiB`** model weights/GPU, zero model download, no private images or custom kernels) — sized to fit on **`4× RTX 5070 (12 GB)`** as well as `4× RTX PRO 6000`.
 
 ---
 
@@ -23,23 +23,24 @@ Before running on `4× RTX 5070`:
 
 ## Quick Start (2 Commands)
 
-### 1. Start the dummy TP4 server (`~10.0 GiB/GPU`, zero model download)
+### 1. Start the dummy TP4 server (official public `vllm/vllm-openai:latest`, zero model download)
 ```bash
 ./run_server.sh
 ```
-This runs `ghcr.io/local-inference-lab/vllm:jovian-judgement-beta` with `model/config.json` (a shrunk 40-layer DeepSeek-V4.1 FP8+FP4 MoE config: `n_routed_experts=8`, `moe_intermediate_size=1024`, no Engram, `--load-format dummy`).
+This pulls and runs official **`vllm/vllm-openai:latest`** (`v0.22.1`, public on Docker Hub, no auth required) with `model/config.json` (a shrunk 40-layer `DeepseekV3ForCausalLM` FP8 MoE + MLA config: `n_routed_experts=8`, `moe_intermediate_size=1024`, `--load-format dummy`).
 
 Verified footprint on Blackwell (`sm_120`):
-- Model weights: **`3.93 GiB`** (`6.54 GiB` consumed weights + non-torch)
-- Peak activation: **`1.40 GiB`**, CUDA graphs: **`0.07 GiB`**, KV cache: **`2.33 GiB`**
-- Total `nvidia-smi` memory: **`10.0 GiB / GPU`** (`10,212–10,245 MiB`)
-- Observed power draw: **`~256–284 W/GPU`** (`~1,177 W` total)
+- Model weights: **`3.31 GiB / GPU`** (loaded in `11.5 s`)
+- Steady-state `nvidia-smi` VRAM: **`~9–10.7 GiB / GPU`** (capped via `--max-model-len 2048 --max-num-batched-tokens 2048`)
+- Power at wedge: **`103–122 W / GPU`** (`~440 W` total — well below an RTX 5070's `250 W` TDP!)
 
 ### 2. Run the 8-way concurrent load hammer
 ```bash
 python3 hammer.py --seconds 120
 ```
 *(Use `--seconds 0` to run continuously until wedge.)*
+
+On our CP-0551 + 4× Blackwell Gen5 rig, this hard-wedged on **Wave 1** (`~14 s` into load) at `103–122 W/GPU`, GPU temps `36–38°C`, switch die temp `51.2°C`, `AER=0`.
 
 ---
 
@@ -75,9 +76,10 @@ All 4 CP-0551 downstream ports (`CN1+2, CN3+4, CN5+6, CN7+8`), all 4 GPUs, all 4
 | **TP4** vLLM DS-V4.1 `NCCL_P2P_DISABLE=1` @ 400 W | 4× Gen5 (no P2P) | `1,592 W` | `52.4°C` | **PASS** (15+ min, 13.7 TB USP) |
 | **TP4** Flare MXFP4 @ 400 W (`LnkCtl2=0x0024`) | **4× Gen4 x16** | `1,630 W` | `49.6°C` | **PASS** (`lil-bench`, 54k prefill, 0 errors) |
 | **TP4** Flare MXFP4 @ 400 W (`LnkCtl2=0x0005`, live flip) | **4× Gen5 x16** | `14–22 W` idle→warmup | `46.2°C` | **WEDGE in `< 1 s`** |
-| **TP4** Dummy Dense Llama-14B (BF16) @ 400 W | 4× Gen5 x16 | `1,364 W` | `52.8°C` | **PASS** (33 waves / 60 s) |
-| **TP4** Dummy DS-V4.1 (`tiny-ds41-5070`, `10.0 GiB/GPU`) | **4× Gen4 x16** | `1,129 W` | `47.3°C` | **PASS** (19 waves / 46 s) |
-| **TP4** Dummy DS-V4.1 (`tiny-ds41-5070`, live flip) | **4× Gen5 x16** | `1,177 W` | `51.3°C` | **WEDGE in `43 s` (Wave 22)** |
+| **TP4** Dummy Dense Llama-14B (BF16) @ 400 W | 4× Gen5 x16 | `1,354 W` | `53.0°C` | **PASS** (33 waves / 60 s) |
+| **TP4** Dummy DS-V4.1 (`10.0 GiB/GPU`) | **4× Gen4 x16** | `1,124 W` | `47.4°C` | **PASS** (19 waves / 46 s) |
+| **TP4** Dummy DS-V4.1 (`10.0 GiB/GPU`, live flip) | **4× Gen5 x16** | `1,170 W` | `51.3°C` | **WEDGE in `43 s` (Wave 22)** |
+| **TP4** Official `vllm/vllm-openai:latest` Dummy DS-V3 FP8 (`3.31 GiB` weights) | **4× Gen5 x16** | **`440 W`** (`103–122 W`/card) | **`51.2°C`** | **WEDGE on Wave 1 (`~14 s`)** |
 
 ### Post-Wedge Hardware Signature (Every Single Wedge)
 - Upstream root port (`0000:40:03.1`): `UESta = 0`, `CESta = 0`, `SltSta: LinkState+`, `LnkSta: Speed 2.5GT/s, Width x16, DLActive-`

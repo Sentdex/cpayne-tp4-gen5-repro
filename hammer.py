@@ -37,7 +37,7 @@ def main() -> int:
     args = ap.parse_args()
 
     model_id = wait_ready(args.url)
-    prompt = "The quick brown fox jumps over the lazy dog. " * 180  # ~1.8k tokens
+    prompt = "The quick brown fox jumps over the lazy dog. " * 100  # ~1.0k tokens (fits max-model-len 2048)
 
     def send_one(idx: int) -> dict:
         payload = {
