@@ -90,4 +90,4 @@ All 4 CP-0551 downstream ports (`CN1+2, CN3+4, CN5+6, CN7+8`), all 4 GPUs, all 4
 - Upstream root port (`0000:40:03.1`): `UESta = 0`, `CESta = 0`, `SltSta: LinkState+`, `LnkSta: Speed 2.5GT/s, Width x16, DLActive-`
 - Switchtec USP (`0000:4c:00.0`): config space reads `ff ff ff ff`
 - Link Retrain, Link Disable (`0.5 s`) → Re-enable, and Secondary Bus Reset (`0.2 s`) all remain permanently stuck at `Speed 2.5GT/s, Train+, DLActive-` (control test on healthy switch immediately retrains back to `16 GT/s, x16, DLActive+`).
-- CP-0551 and CP-0131 heartbeat LEDs remain blinking; Switchtec non-volatile crash logs (`FLASH`/`MEMLOG`/`THRDS`) are empty (PM50100 CPU does not firmware-panic).
+- **On-board LEDs at exact moment of wedge:** Red **`FAULT` LED turns ON**, **`HEARTBEAT` LED turns OFF** (confirming an on-board PMBus VRM / `LGA80D` rail fault & PM50100 power-down — which also explains why PCIe Link Retrain / Disable / SBR cannot recover it and why Switchtec non-volatile firmware crash logs are empty).
